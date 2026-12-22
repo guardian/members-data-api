@@ -47,12 +47,18 @@ class AccountControllerAcceptanceTest extends AcceptanceTest {
   var sendEmailMock: SendEmail = _
   var publishCancellationEventMock: PublishCancellationEvent = _
   private val orderNumber = OrderNumber.fromString("O-00005678").toOption.get
+  private val sundayRatePlanId = ProductRatePlanId("sundayRatePlanId")
 
   override protected def before: Unit = {
     contactRepositoryMock = mock[ContactRepository]
     subscriptionServiceMock = mock[SubscriptionService[Future]]
     zuoraRestServiceMock = mock[ZuoraRestService]
-    catalogServiceMock = catalog
+    catalogServiceMock = catalog.copy(
+      productRatePlans = catalog.productRatePlans.updated(
+        sundayRatePlanId,
+        catalog.productRatePlans(TestCatalog.digipackPrpId).copy(id = sundayRatePlanId, name = "Sunday"),
+      ),
+    )
     zuoraServiceMock = mock[ZuoraService]
     supporterProductDataServiceMock = mock[SupporterProductDataService]
     databaseServiceMock = mock[ContributionsStoreDatabaseService]
@@ -448,7 +454,7 @@ class AccountControllerAcceptanceTest extends AcceptanceTest {
       val emailData = EmailData(
         "frank.poole@amail.com",
         contact.salesforceContactId,
-        "subscription-cancelled-email",
+        "subscription-cancelled-email-observer",
         Map(
           "first_name" -> "Frank",
           "last_name" -> "Poole",
@@ -461,7 +467,7 @@ class AccountControllerAcceptanceTest extends AcceptanceTest {
 
       val subscription = TestSubscription(
         subscriptionNumber = Subscription.SubscriptionNumber(subscriptionId),
-        plans = List(TestPaidSubscriptionPlan(productRatePlanId = TestCatalog.digipackPrpId)),
+        plans = List(TestPaidSubscriptionPlan(productRatePlanId = sundayRatePlanId, productName = "Sunday")),
         termEndDate = new LocalDate(2024, 4, 12),
       )
 
@@ -569,10 +575,21 @@ class AccountControllerAcceptanceTest extends AcceptanceTest {
 
       val contact = TestContact(identityId = "200067388", firstName = Some("Frank"), lastName = "Poole")
       contactRepositoryMock.get("200067388")(any) returns Future(\/.right(Some(contact)))
+      val emailData = EmailData(
+        "frank.poole@amail.com",
+        contact.salesforceContactId,
+        "subscription-cancelled-email",
+        Map(
+          "first_name" -> "Frank",
+          "last_name" -> "Poole",
+          "product_type" -> "Digital Pack",
+          "cancellation_effective_date" -> "5 April 2024",
+        ),
+      )
 
       val subscription = TestSubscription(
         subscriptionNumber = Subscription.SubscriptionNumber(subscriptionId),
-        plans = List(TestPaidSubscriptionPlan(productRatePlanId = TestCatalog.digipackPrpId)),
+        plans = List(TestPaidSubscriptionPlan(productRatePlanId = TestCatalog.digipackPrpId, productName = "Digipack")),
         termEndDate = new LocalDate(2024, 4, 12),
       )
       subscriptionServiceMock.current(contact)(any) returns Future(List(subscription))
@@ -591,7 +608,7 @@ class AccountControllerAcceptanceTest extends AcceptanceTest {
         Some(new LocalDate(2024, 4, 5)),
       )(any, any) returns Future.successful(\/.right[String, OrderNumber](orderNumber))
 
-      sendEmailMock.send(any)(any) returns Future.successful(())
+      sendEmailMock.send(emailData)(any) returns Future.successful(())
       publishCancellationEventMock.publish(any)(any) returns Future.failed(new RuntimeException("EventBridge unavailable"))
 
       val httpResponse = Unirest
@@ -604,7 +621,7 @@ class AccountControllerAcceptanceTest extends AcceptanceTest {
         .field("reason", "My reason")
         .asString
 
-      sendEmailMock.send(any)(any) was called
+      sendEmailMock.send(emailData)(any) was called
       publishCancellationEventMock.publish(any)(any) was called
 
       httpResponse.getStatus shouldEqual 500

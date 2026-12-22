@@ -29,13 +29,14 @@ object Emails {
   def subscriptionCancelledEmail(
       emailAddress: String,
       contact: Contact,
+      ratePlanName: String,
       productType: ProductType,
       cancellationEffectiveDate: Option[LocalDate],
   ): EmailData = {
     EmailData(
       emailAddress,
       contact.salesforceContactId,
-      "subscription-cancelled-email",
+      if (ratePlanName == "Sunday") "subscription-cancelled-email-observer" else "subscription-cancelled-email",
       Map(
         "last_name" -> contact.lastName,
         "product_type" -> productType.productTypeString,

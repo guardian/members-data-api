@@ -124,10 +124,12 @@ class AccountController(
           )
           result = cancellationEffectiveDate.getOrElse("now").toString
           catalog <- EitherT.rightT(services.futureCatalog)
+          plan = subscription.plan(catalog)
           _ <- sendSubscriptionCancelledEmail(
             request.user.primaryEmailAddress,
             contact,
-            subscription.plan(catalog).productType(catalog),
+            plan.name(catalog),
+            plan.productType(catalog),
             cancellationEffectiveDate,
           )
           _ <- publishCancellation(subscriptionNumber, orderNumber)
@@ -320,11 +322,12 @@ class AccountController(
   private def sendSubscriptionCancelledEmail(
       email: String,
       contact: Contact,
+      ratePlanName: String,
       productType: ProductType,
       cancellationEffectiveDate: Option[LocalDate],
   )(implicit logPrefix: LogPrefix) =
     SimpleEitherT
-      .right(sendEmail.send(subscriptionCancelledEmail(email, contact, productType, cancellationEffectiveDate)))
+      .right(sendEmail.send(subscriptionCancelledEmail(email, contact, ratePlanName, productType, cancellationEffectiveDate)))
       .leftMap(ApiError(_, "Email could not be put on the queue", 500))
 
   private def publishCancellation(
